@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Cyberpunk Neon Runner - Logic Update</title>
+
+<style>
+html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #05010a;
+    font-family: Arial, sans-serif;
+    touch-action: none;
+}
+
+canvas {
+    display: block;
+}
+
+#ui {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    z-index: 10;
+    display: flex;
+    justify-content: space-between;
+    color: #0ff;
+    font-size: 14px;
+    text-shadow: 0 0 10px #0ff;
+}
+
+/* Lives Anzeige */
+#lives {
+    color: #ff2bd6;
+    font-weight: bold;
+    text-shadow: 0 0 10px #ff2bd6;
+}
+
+/* Restart Overlay */
+#overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    background: rgba(0,0,0,0.75);
+    color: white;
+    z-index: 20;
+}
+
+button {
+    padding: 12px 18px;
+    font-size: 16px;
+    background: #0ff;
+    border: none;
+    border-radius: 8px;
+    box-shadow: 0 0 20px #0ff;
+    cursor: pointer;
+}
+
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="ui">
+    <div>Score: <span id="score">0</span> m</div>
+    <div>Lives: <span id="lives">3</span></div>
+</div>
+
+<div id="overlay">
+    <h2>Game Over</h2>
+    <button onclick="restart()">Restart</button>
+</div>
+
+<script>
+
+/* =========================================================
+   CANVAS SETUP
+========================================================= */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resize(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* =========================================================
+   GAME STATE
+========================================================= */
+let player = {
+    x: 120,
+    y: 0,
+    w: 30,
+    h: 30,
+    onTop: false,
+    pulse: 0,
+
+    // ================================
+    // INVINCIBILITY VISUAL STATE
+    // ================================
+    visible: true
+};
+
+let obstacles = [];
+let score = 0;
+let speed = 6;
+
+/* =========================================================
+   LIFE SYSTEM (HIER WICHTIG)
+========================================================= */
+const START_LIVES = 3;   // <<< START LEBEN (ändern hier)
+let lives = START_LIVES;
+
+/* =========================================================
+   INVINCIBILITY SYSTEM
+========================================================= */
+let invincible = false;
+
+const INVINCIBILITY_TIME = 1500; 
+// <<< Dauer der Unverwundbarkeit (ms)
+
+let flickerInterval = null;
+
+/* =========================================================
+   TOUCH CONTROL
+========================================================= */
+window.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    toggleLane();
+});
+
+window.addEventListener("mousedown", () => {
+    toggleLane();
+});
+
+function toggleLane(){
+    player.onTop = !player.onTop;
+}
+
+/* =========================================================
+   OBSTACLES
+========================================================= */
+function spawnObstacle(){
+    obstacles.push({
+        x: canvas.width + 50,
+        y: Math.random() < 0.5 ? 0 : canvas.height - 80,
+        w: 40,
+        h: 80
+    });
+}
+
+/* =========================================================
+   PRECISE COLLISION
+========================================================= */
+function collide(a, b){
+    return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+    );
+}
+
+/* =========================================================
+   HIT SYSTEM (LIVES + INVINCIBILITY)
+========================================================= */
+
+/*
+=========================================================
+HIER IST DAS KOMPLETTE LIFE-SYSTEM:
+
+- Leben wird reduziert
+- Unverwundbarkeit aktiviert
+- Flackern startet
+- Nach Zeit wieder normal
+
+=========================================================
+*/
+
+function hitPlayer(){
+
+    // Wenn unverwundbar → kein Schaden
+    if(invincible) return;
+
+    lives--;
+    updateLivesUI();
+
+    if(lives <= 0){
+        gameOver();
+        return;
+    }
+
+    // ============================
+    // INVINCIBILITY START
+    // ============================
+    invincible = true;
+
+    startFlicker(); // visueller Effekt
+
+    setTimeout(() => {
+
+        invincible = false;
+
+        stopFlicker();
+
+    }, INVINCIBILITY_TIME);
+}
+
+/* =========================================================
+   FLICKER EFFECT (VISUAL INVINCIBILITY)
+========================================================= */
+
+/*
+=========================================================
+HIER FLACKERN ANPASSEN:
+
+- Intervall: Geschwindigkeit des Blinkens
+- player.visible toggling
+=========================================================
+*/
+
+function startFlicker(){
+
+    let on = true;
+
+    flickerInterval = setInterval(() => {
+        on = !on;
+        player.visible = on;
+    }, 100);
+}
+
+function stopFlicker(){
+    clearInterval(flickerInterval);
+    player.visible = true;
+}
+
+/* =========================================================
+   UI UPDATE
+========================================================= */
+function updateLivesUI(){
+    document.getElementById("lives").innerText = lives;
+}
+
+/* =========================================================
+   GAME OVER
+========================================================= */
+function gameOver(){
+    document.getElementById("overlay").style.display = "flex";
+}
+
+/* =========================================================
+   RESTART
+========================================================= */
+function restart(){
+    lives = START_LIVES;
+    score = 0;
+    obstacles = [];
+    invincible = false;
+    player.visible = true;
+
+    document.getElementById("overlay").style.display = "none";
+    updateLivesUI();
+}
+
+/* =========================================================
+   UPDATE LOOP
+========================================================= */
+function update(){
+
+    score += speed * 0.5;
+
+    player.y = player.onTop ? 60 : canvas.height - 100;
+
+    if(Math.random() < 0.02){
+        spawnObstacle();
+    }
+
+    obstacles.forEach(o => o.x -= speed);
+
+    // COLLISION CHECK
+    for(let o of obstacles){
+        if(collide(player, o)){
+            hitPlayer();
+        }
+    }
+
+    obstacles = obstacles.filter(o => o.x > -100);
+
+    document.getElementById("score").innerText = Math.floor(score);
+}
+
+/* =========================================================
+   DRAW LOOP (DESIGN UNVERÄNDERT LOGIK NUR INVISIBLE STATE)
+========================================================= */
+function draw(){
+
+    ctx.fillStyle = "#05010a";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    /* ============================
+       PLAYER (DESIGN UNVERÄNDERT)
+       nur visibility logik ergänzt
+    ============================ */
+
+    if(player.visible){
+
+        ctx.save();
+
+        ctx.shadowColor = "#0ff";
+        ctx.shadowBlur = 25;
+
+        ctx.fillStyle = "#0ff";
+        ctx.strokeStyle = "#f0f";
+        ctx.lineWidth = 2;
+
+        ctx.translate(player.x + player.w/2, player.y + player.h/2);
+
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.lineTo(14, 14);
+        ctx.lineTo(0, 8);
+        ctx.lineTo(-14, 14);
+        ctx.closePath();
+
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    /* ============================
+       OBSTACLES (UNVERÄNDERT DESIGN)
+    ============================ */
+
+    for(let o of obstacles){
+        ctx.shadowColor = "#39ff14";
+        ctx.shadowBlur = 20;
+        ctx.strokeStyle = "#39ff14";
+        ctx.lineWidth = 3;
+
+        ctx.strokeRect(o.x, o.y, o.w, o.h);
+    }
+}
+
+/* =========================================================
+   LOOP
+========================================================= */
+function loop(){
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+loop();
+
+/* =========================================================
+   NOTES (IMPORTANT)
+=========================================================
+
+✔ LIFE SYSTEM:
+- START_LIVES
+- hitPlayer()
+
+✔ INVINCIBILITY:
+- INVINCIBILITY_TIME
+- invincible flag
+
+✔ FLICKER:
+- startFlicker()
+- stopFlicker()
+- interval speed = 100ms
+
+✔ DESIGN:
+- NICHT verändert (nur visibility toggle)
+
+========================================================= */
+
+</script>
+</body>
+</html>
